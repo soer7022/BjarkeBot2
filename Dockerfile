@@ -1,8 +1,13 @@
-FROM node:18
-COPY . /app
+FROM node:24-slim
+
 WORKDIR /app
-RUN apt-get update && apt-get install -yq \
-    git build-essential python-is-python3 ffmpeg opus-tools libtool-bin && \
-    apt-get clean && rm -rf /var/lib/apt/lists/*
-RUN npm install
-CMD ["node", "."]
+ENV NODE_ENV=production
+
+# ffmpeg comes from the ffmpeg-static npm package, so no apt packages or build tools are needed.
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
+
+COPY . .
+
+USER node
+CMD ["node", "bot.js"]

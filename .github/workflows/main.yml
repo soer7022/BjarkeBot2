@@ -1,17 +1,26 @@
-name: Build on node 16
+name: CI
 
-on: [push]
+on:
+  push:
+  pull_request:
 
 jobs:
-  build:
+  test:
     runs-on: ubuntu-latest
-
     steps:
-      - uses: actions/checkout@v2
-      - name: Use Node.js 16
-        uses: actions/setup-node@v1
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 16
-      - run: npm install
-        env:
-          CI: true
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t bjarkebot .
+      # Check that the image can load the voice stack (ffmpeg, encryption, DAVE).
+      - run: docker run --rm bjarkebot node -e "console.log(require('@discordjs/voice').generateDependencyReport())"

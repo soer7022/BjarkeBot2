@@ -1,59 +1,54 @@
-const fs = require('node:fs');
-const path = require('node:path');
-const {Client, GatewayIntentBits, Collection} = require('discord.js');
-const {token} = require('./config.json');
+const { Client, Collection, Events, GatewayIntentBits, MessageFlags } = require('discord.js');
+const { token } = require('./config');
+const { loadCommands } = require('./commands');
 
-const client = new Client({intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates]});
-
-// Add commands to the bot
-client.commands = new Collection();
-const commandsPath = path.join(__dirname, 'commands');
-const soundPath = path.join(__dirname, 'sound');
-const commandFiles = fs.readdirSync(commandsPath).filter(file => file.endsWith('.js'));
-
-for (const file of commandFiles) {
-    const command = require(path.join(commandsPath, file));
-    client.commands.set(command.data.name, command);
+if (!token) {
+	console.error('No bot token. Set DISCORD_TOKEN or add "token" to config.json (see config_template.json).');
+	process.exit(1);
 }
 
+const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates] });
 
-client.once('ready', () => {
-    console.log('Ready!');
+client.commands = new Collection();
+for (const command of loadCommands()) {
+	client.commands.set(command.data.name, command);
+}
+
+client.once(Events.ClientReady, readyClient => {
+	console.log(`Ready! Logged in as ${readyClient.user.tag}`);
 });
 
-client.on('interactionCreate', async interaction => {
-    if (!interaction.isChatInputCommand()) return;
-    const command = client.commands.get(interaction.commandName);
-    if (!command) return;
+client.on(Events.InteractionCreate, async interaction => {
+	const command = client.commands.get(interaction.commandName);
+	if (!command) return;
 
-    try {
-        console.log('Executing command', interaction.commandName, "for user", interaction.user.username);
-        await command.execute(interaction);
-    } catch (error) {
-        console.error(error);
-        await interaction.reply({content: 'There was an error while executing this command!', ephemeral: true});
-    }
-});
+	if (interaction.isAutocomplete()) {
+		try {
+			await command.autocomplete?.(interaction);
+		}
+		catch (error) {
+			console.error(error);
+		}
+		return;
+	}
 
-// handle autocomplete interactions
-client.on('interactionCreate', async interaction => {
-    if (!interaction.isAutocomplete()) return;
+	if (!interaction.isChatInputCommand()) return;
 
-    if (interaction.commandName === 'play') {
-        const focusedValue = interaction.options.getFocused();
-        const soundFiles = fs.readdirSync(soundPath).filter(file => file.endsWith('.mp3'));
-        let filtered = soundFiles.filter(file => file.startsWith(focusedValue));
-        filtered = filtered.map(file => file.split(".")[0]);
-        if (filtered.length > 25) {
-            filtered = filtered.slice(0, 25);
-        }
-        try {
-            await interaction.respond(filtered.map(choice => ({name: choice, value: choice})));
-        } catch (error) {
-            console.error(error);
-            await interaction.reply({content: 'There was an error while executing this command!', ephemeral: true});
-        }
-    }
+	try {
+		console.log('Executing command', interaction.commandName, 'for user', interaction.user.username);
+		await command.execute(interaction);
+	}
+	catch (error) {
+		console.error(error);
+		const reply = { content: 'There was an error while executing this command!', flags: MessageFlags.Ephemeral };
+		try {
+			if (interaction.replied || interaction.deferred) await interaction.followUp(reply);
+			else await interaction.reply(reply);
+		}
+		catch (replyError) {
+			console.error(replyError);
+		}
+	}
 });
 
 client.login(token);

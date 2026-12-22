@@ -1,0 +1,15 @@
+# Discord changes its voice protocol from time to time, and old voice libraries
+# stop connecting. Monthly update PRs keep that from sneaking up again.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      discord:
+        patterns: ["discord.js", "@discordjs/*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

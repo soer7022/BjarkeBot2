@@ -1,58 +1,61 @@
-const {SlashCommandBuilder} = require("discord.js");
-const {createAudioPlayer, joinVoiceChannel, createAudioResource, AudioPlayerStatus, NoSubscriberBehavior} = require('@discordjs/voice');
-const path = require("node:path");
-const fs = require("node:fs");
+const { InteractionContextType, MessageFlags, PermissionFlagsBits, SlashCommandBuilder } = require('discord.js');
+const { findSound, listSounds, searchSounds } = require('../sounds');
+const { getSoundboard } = require('../voice');
 
-const soundPath = path.join(__dirname, '..', 'sound');
+const MAX_MESSAGE_LENGTH = 2000;
+
+function soundListMessage() {
+	const header = 'Hov! Den lyd har jeg ikke, du kan vælge mellem:\n';
+	const names = listSounds().map(sound => `\`${sound.name}\``).join(', ');
+	const message = header + names;
+	return message.length <= MAX_MESSAGE_LENGTH ? message : message.slice(0, MAX_MESSAGE_LENGTH - 1) + '…';
+}
 
 module.exports = {
-    data: new SlashCommandBuilder()
-        .setName("play")
-        .setDescription("Afspil lyd")
-        .addStringOption(option =>
-            option.setName("sound")
-                .setDescription("Navn på lyd")
-                .setRequired(true)
-                .setAutocomplete(true)),
+	data: new SlashCommandBuilder()
+		.setName('play')
+		.setDescription('Afspil lyd')
+		.setContexts(InteractionContextType.Guild)
+		.addStringOption(option =>
+			option.setName('sound')
+				.setDescription('Navn på lyd')
+				.setRequired(true)
+				.setAutocomplete(true)),
 
-    async execute(interaction) {
-        const sound = interaction.options.getString("sound");
-        const pathToSound = path.join(soundPath, sound + ".mp3");
-        if (!fs.existsSync(pathToSound)) {
-            let soundList = []
-            soundList.push("Hov! Den lyd har jeg ikke, du kan vælge mellem:");
-            let files = fs.readdirSync(soundPath).filter(file => file.endsWith('.mp3'))
-            files = files.map(file => "`" + file.split(".")[0] + "`")
-            soundList = soundList.concat(files);
-            await interaction.reply(soundList.join("\n"))
-        } else {
-            const resource = createAudioResource(pathToSound, {metadata: {title: sound, path: pathToSound}});
-            const player = createAudioPlayer({
-                behaviors: {
-                    noSubscriber: () => {
-                        interaction.channel.leave();
-                    }
-                }
-            });
+	async execute(interaction) {
+		const name = interaction.options.getString('sound', true);
+		const sound = findSound(name);
+		if (!sound) {
+			await interaction.reply({ content: soundListMessage(), flags: MessageFlags.Ephemeral });
+			return;
+		}
 
-            player.on(AudioPlayerStatus.Playing, () => {
-                console.log('The audio player has started playing: ' + player.state.resource.metadata.title, 'Path: ' + player.state.resource.metadata.path);
-            });
+		const channel = interaction.member?.voice?.channel;
+		if (!channel) {
+			await interaction.reply({ content: 'Du skal være i en voice-kanal, før jeg kan råbe ad dig.', flags: MessageFlags.Ephemeral });
+			return;
+		}
 
-            player.on('error', error => {
-                console.error('Error:', error.message, 'with track', error.resource.metadata.title);
-            });
+		const permissions = channel.permissionsFor(interaction.guild.members.me);
+		if (!channel.joinable || !permissions?.has(PermissionFlagsBits.Speak)) {
+			await interaction.reply({ content: `Jeg har ikke lov til at joine og tale i ${channel}.`, flags: MessageFlags.Ephemeral });
+			return;
+		}
 
+		// Joining voice can take longer than the 3 seconds Discord gives us to answer.
+		await interaction.deferReply();
+		try {
+			await getSoundboard(interaction.guildId).play(channel, sound.file, sound.name);
+			await interaction.editReply(`Spiller ${sound.name}`);
+		}
+		catch (error) {
+			console.error(error);
+			await interaction.editReply('Jeg kunne ikke afspille lyden. Prøv igen om lidt.');
+		}
+	},
 
-            const connection = joinVoiceChannel({
-                channelId: interaction.member.voice.channelId,
-                guildId: interaction.guildId,
-                adapterCreator: interaction.guild.voiceAdapterCreator,
-            });
-            player.play(resource);
-            connection.subscribe(player);
-            //await interaction.reply(`Du har valgt ${sound}`);
-            await interaction.reply(`Spiller ${sound}`);
-        }
-    }
-}
+	async autocomplete(interaction) {
+		const matches = searchSounds(interaction.options.getFocused());
+		await interaction.respond(matches.map(sound => ({ name: sound.name, value: sound.name })));
+	},
+};
