@@ -38,12 +38,17 @@ npm start
 
 ## Docker
 
+With `config.json` filled in:
+
 ```sh
-docker build -t bjarkebot .
-docker run -d --restart unless-stopped -e DISCORD_TOKEN=... bjarkebot
+docker compose up -d --build                        # start (and restart after reboots)
+docker compose run --rm bjarkebot node deploy-commands.js   # register the slash commands
+docker compose logs -f                              # see what it is doing
 ```
 
-Register the commands once with `npm run deploy` (or `docker run --rm -e DISCORD_TOKEN=... -e DISCORD_CLIENT_ID=... bjarkebot node deploy-commands.js`).
+To update: `git pull && docker compose up -d --build`.
+
+Without compose: `docker build -t bjarkebot .` and `docker run -d --restart unless-stopped -e DISCORD_TOKEN=... bjarkebot`.
 
 ## Adding sounds
 

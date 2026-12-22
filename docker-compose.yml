@@ -1,0 +1,18 @@
+# Run with: docker compose up -d --build
+# Needs a config.json next to this file (copy config_template.json).
+services:
+  bjarkebot:
+    build: .
+    image: bjarkebot
+    container_name: bjarkebot
+    restart: unless-stopped
+    init: true
+    volumes:
+      - ./config.json:/app/config.json:ro
+      # New mp3 files in ./sound can be played right away, without a rebuild.
+      - ./sound:/app/sound:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
