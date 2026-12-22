@@ -15,8 +15,23 @@ for (const command of loadCommands()) {
 }
 
 client.once(Events.ClientReady, readyClient => {
-	console.log(`Ready! Logged in as ${readyClient.user.tag}`);
+	console.log(`Ready! Logged in as ${readyClient.user.tag} in ${readyClient.guilds.cache.size} servers`);
 });
+
+// Connection problems, so a silent bot shows up in the logs.
+client.on(Events.ShardDisconnect, event => console.warn('Disconnected from Discord:', event.code, event.reason));
+client.on(Events.ShardReconnecting, () => console.warn('Reconnecting to Discord...'));
+client.on(Events.ShardResume, () => console.log('Reconnected to Discord.'));
+client.on(Events.ShardError, error => console.error('Connection error:', error));
+client.on(Events.Warn, message => console.warn('Warning:', message));
+client.on(Events.Error, error => console.error('Client error:', error));
+
+// DEBUG_EVENTS=1 logs the type of every event Discord sends.
+if (process.env.DEBUG_EVENTS) {
+	client.on(Events.Raw, packet => {
+		if (packet.t) console.log('[event]', packet.t);
+	});
+}
 
 client.on(Events.InteractionCreate, async interaction => {
 	const command = client.commands.get(interaction.commandName);

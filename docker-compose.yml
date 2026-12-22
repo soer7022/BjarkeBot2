@@ -7,6 +7,9 @@ services:
     container_name: bjarkebot
     restart: unless-stopped
     init: true
+    environment:
+      # DEBUG_EVENTS=1 docker compose up -d   logs every event from Discord
+      - DEBUG_EVENTS=${DEBUG_EVENTS:-}
     volumes:
       - ./config.json:/app/config.json:ro
       # New mp3 files in ./sound can be played right away, without a rebuild.
