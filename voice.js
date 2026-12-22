@@ -11,8 +11,14 @@ const {
 // How long the bot stays in the channel after a sound ends, so a quick
 // follow-up /play doesn't make it leave and rejoin.
 const LEAVE_DELAY_MS = 5_000;
-const CONNECT_TIMEOUT_MS = 20_000;
+// A voice connection is normally ready in 1-3 seconds. If it hangs, leaving
+// and joining again usually fixes it, so try twice before giving up.
+const CONNECT_TIMEOUT_MS = 8_000;
+const CONNECT_ATTEMPTS = 2;
 const START_TIMEOUT_MS = 10_000;
+const DEBUG = Boolean(process.env.DEBUG_EVENTS);
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 /** One audio player and voice connection per server. */
 class GuildSoundboard {
@@ -49,30 +55,44 @@ class GuildSoundboard {
 		// Already somewhere else in this server: leave first, then join the new channel.
 		if (this.connection && this.channelId !== channel.id) this.leave();
 
-		let connection = this.connection;
-		if (!connection) {
-			connection = joinVoiceChannel({
-				channelId: channel.id,
-				guildId: channel.guild.id,
-				adapterCreator: channel.guild.voiceAdapterCreator,
-			});
-			this.connection = connection;
-			this.channelId = channel.id;
-			this.watch(connection);
-		}
+		for (let attempt = 1; ; attempt++) {
+			let connection = this.connection;
+			if (!connection) {
+				connection = joinVoiceChannel({
+					channelId: channel.id,
+					guildId: channel.guild.id,
+					adapterCreator: channel.guild.voiceAdapterCreator,
+					debug: DEBUG,
+				});
+				this.connection = connection;
+				this.channelId = channel.id;
+				this.watch(connection);
+			}
 
-		try {
-			await entersState(connection, VoiceConnectionStatus.Ready, CONNECT_TIMEOUT_MS);
+			try {
+				await entersState(connection, VoiceConnectionStatus.Ready, CONNECT_TIMEOUT_MS);
+				return connection;
+			}
+			catch (error) {
+				console.warn(`[${this.guildId}] Voice connection stuck in "${connection.state.status}" after ${CONNECT_TIMEOUT_MS / 1000}s (attempt ${attempt} of ${CONNECT_ATTEMPTS})`);
+				if (connection === this.connection) this.leave();
+				else if (connection.state.status !== VoiceConnectionStatus.Destroyed) connection.destroy();
+				if (attempt >= CONNECT_ATTEMPTS) {
+					throw new Error(`Could not connect to voice channel ${channel.id}`, { cause: error });
+				}
+				// Give Discord a moment to register that we left before joining again.
+				await sleep(1_000);
+			}
 		}
-		catch (error) {
-			if (connection === this.connection) this.leave();
-			else if (connection.state.status !== VoiceConnectionStatus.Destroyed) connection.destroy();
-			throw new Error(`Could not connect to voice channel ${channel.id}`, { cause: error });
-		}
-		return connection;
 	}
 
 	watch(connection) {
+		connection.on('stateChange', (oldState, newState) => {
+			if (oldState.status !== newState.status) {
+				console.log(`[${this.guildId}] Voice ${oldState.status} -> ${newState.status}`);
+			}
+		});
+		if (DEBUG) connection.on('debug', message => console.log(`[${this.guildId}] [voice debug] ${message}`));
 		connection.on(VoiceConnectionStatus.Disconnected, async () => {
 			try {
 				// Being moved to another channel looks like this; Discord reconnects us by itself.
